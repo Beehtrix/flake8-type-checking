@@ -112,8 +112,44 @@ def test_unselected_optional_rule_is_logged_at_debug_level(caplog):
     plugin = Plugin(tree=ast.parse(''), filename='example.py', options=options)
 
     with caplog.at_level(logging.DEBUG, logger='flake8.type_checking'):
-        assert plugin.should_warn('TC200') is False
+        assert plugin.should_warn(options, 'TC200') is False
 
     records = [r for r in caplog.records if 'TC200' in r.getMessage() and 'not selected' in r.getMessage()]
     assert [r.levelno for r in records] == [logging.DEBUG]
     assert 'Optional warning' not in records[0].getMessage()
+
+
+def test_should_warn_memoizes_the_whole_decision_per_options_object(caplog):
+    """Repeated calls with the same options and rule do no work and log nothing."""
+    import logging
+    from types import SimpleNamespace
+
+    from flake8_type_checking.plugin import (
+        _SHOULD_WARN_MEMOS,
+        Plugin,
+        _clear_should_warn_cache,
+    )
+
+    _clear_should_warn_cache()
+    options = SimpleNamespace(select=['TC1'], extended_default_select=[], enable_extensions=[], extend_select=[])
+
+    with caplog.at_level(logging.DEBUG, logger='flake8.type_checking'):
+        assert Plugin.should_warn(options, 'TC200') is False
+    first = len([r for r in caplog.records if 'Received code' in r.getMessage()])
+    assert first == 1
+    assert len(_SHOULD_WARN_MEMOS) == 1
+
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG, logger='flake8.type_checking'):
+        assert Plugin.should_warn(options, 'TC200') is False
+    assert [r for r in caplog.records if 'Received code' in r.getMessage()] == []
+
+    # A different options object is a different decision, even with the same selections.
+    other = SimpleNamespace(select=['TC200'], extended_default_select=[], enable_extensions=[], extend_select=[])
+    assert Plugin.should_warn(other, 'TC200') is True
+    assert len(_SHOULD_WARN_MEMOS) == 2
+
+    # Clearing the memo starts the next test from nothing.
+    _clear_should_warn_cache()
+    assert len(_SHOULD_WARN_MEMOS) == 0
+    assert Plugin.should_warn(options, 'TC200') is False
