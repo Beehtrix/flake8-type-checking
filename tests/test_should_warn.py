@@ -124,20 +124,15 @@ def test_should_warn_memoizes_the_whole_decision_per_options_object(caplog):
     import logging
     from types import SimpleNamespace
 
-    from flake8_type_checking.plugin import (
-        _SHOULD_WARN_MEMOS,
-        Plugin,
-        _clear_should_warn_cache,
-    )
+    from flake8_type_checking.plugin import Plugin
 
-    _clear_should_warn_cache()
     options = SimpleNamespace(select=['TC1'], extended_default_select=[], enable_extensions=[], extend_select=[])
 
     with caplog.at_level(logging.DEBUG, logger='flake8.type_checking'):
         assert Plugin.should_warn(options, 'TC200') is False
     first = len([r for r in caplog.records if 'Received code' in r.getMessage()])
     assert first == 1
-    assert len(_SHOULD_WARN_MEMOS) == 1
+    assert options._flake8_type_checking_should_warn_memo == {'TC200': False}
 
     caplog.clear()
     with caplog.at_level(logging.DEBUG, logger='flake8.type_checking'):
@@ -147,9 +142,32 @@ def test_should_warn_memoizes_the_whole_decision_per_options_object(caplog):
     # A different options object is a different decision, even with the same selections.
     other = SimpleNamespace(select=['TC200'], extended_default_select=[], enable_extensions=[], extend_select=[])
     assert Plugin.should_warn(other, 'TC200') is True
-    assert len(_SHOULD_WARN_MEMOS) == 2
+    assert other._flake8_type_checking_should_warn_memo == {'TC200': True}
 
-    # Clearing the memo starts the next test from nothing.
-    _clear_should_warn_cache()
-    assert len(_SHOULD_WARN_MEMOS) == 0
-    assert Plugin.should_warn(options, 'TC200') is False
+
+def test_should_warn_memo_does_not_keep_options_alive():
+    """Each run's options object and memo can be collected after the run is discarded."""
+    import gc
+
+    from flake8_type_checking.plugin import Plugin
+
+    class Options:
+        alive = 0
+
+        def __init__(self):
+            self.select = ['TC1']
+            self.extended_default_select = []
+            self.enable_extensions = []
+            self.extend_select = []
+            Options.alive += 1
+
+        def __del__(self):
+            Options.alive -= 1
+
+    for _ in range(1000):
+        options = Options()
+        assert Plugin.should_warn(options, 'TC200') is False
+        del options
+
+    gc.collect()
+    assert Options.alive == 0

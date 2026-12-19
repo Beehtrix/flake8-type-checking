@@ -178,26 +178,26 @@ class Plugin:
         return memo[code]
 
 
-# One memo per flake8 options object. `lru_cache` cannot key on argparse.Namespace (it defines
-# `__eq__` and no `__hash__`), and caching the bound method would keep one checker per file alive -
-# the leak this refactor exists to avoid. Options are one per run, so holding that one object is
-# bounded, and `_clear_should_warn_cache` drops the memo between tests.
-_SHOULD_WARN_MEMOS: dict[int, tuple[object, dict[str, bool]]] = {}
+# Keep the memo on the options object itself so it dies with the run. A global map keyed by
+# object identity (or lru_cache) would keep every options object and its namespace alive for the
+# lifetime of the process. Options objects that reject new attributes simply get no memo.
+_SHOULD_WARN_MEMO_ATTR = '_flake8_type_checking_should_warn_memo'
 
 
 def _should_warn_memo(options: object) -> dict[str, bool]:
-    key = id(options)
-    entry = _SHOULD_WARN_MEMOS.get(key)
-    if entry is not None and entry[0] is options:
-        return entry[1]
-    memo: dict[str, bool] = {}
-    _SHOULD_WARN_MEMOS[key] = (options, memo)
+    memo = getattr(options, _SHOULD_WARN_MEMO_ATTR, None)
+    if isinstance(memo, dict):
+        return memo
+    memo = {}
+    try:
+        setattr(options, _SHOULD_WARN_MEMO_ATTR, memo)
+    except (AttributeError, TypeError):
+        return memo
     return memo
 
 
 def _clear_should_warn_cache() -> None:
-    """Drop every memoized decision, so one test run cannot affect the next."""
-    _SHOULD_WARN_MEMOS.clear()
+    """No-op retained for test fixtures; memos live on and die with their options object."""
 
 
 def _decide_should_warn(options: Namespace | None, code: str) -> bool:
