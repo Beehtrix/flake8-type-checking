@@ -171,3 +171,23 @@ def test_should_warn_memo_does_not_keep_options_alive():
 
     gc.collect()
     assert Options.alive == 0
+
+
+def test_should_warn_works_with_options_that_reject_new_attributes():
+    """Options objects that cannot hold a memo still get the right answer on every call."""
+    from flake8_type_checking.plugin import Plugin
+
+    class SlottedOptions:
+        __slots__ = ('select', 'extended_default_select', 'enable_extensions', 'extend_select')
+
+        def __init__(self, select):
+            self.select = select
+            self.extended_default_select = []
+            self.enable_extensions = []
+            self.extend_select = []
+
+    options = SlottedOptions(['TC1'])
+    assert Plugin.should_warn(options, 'TC200') is False
+    assert Plugin.should_warn(options, 'TC200') is False
+    assert Plugin.should_warn(SlottedOptions(['TC2']), 'TC200') is True
+    assert Plugin.should_warn(SlottedOptions(['TC200']), 'TC200') is True
